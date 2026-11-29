@@ -135,6 +135,10 @@ object AdController {
     }
 
     fun showRewarded(activity: Activity, onReward: () -> Unit) {
+        if (isAdsRemoved(activity) || !canRequestAds(activity)) {
+            Toast.makeText(activity, "Ads are unavailable right now", Toast.LENGTH_SHORT).show()
+            return
+        }
         rewarded?.let { ad ->
             ad.show(activity) { onReward() }
             rewarded = null

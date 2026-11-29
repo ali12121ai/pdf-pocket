@@ -10,7 +10,9 @@ import com.pdfpocket.data.FileGateway
 import com.pdfpocket.pdf.PdfRepository
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 data class ScanUiState(
     val pageCount: Int = 0,
@@ -146,10 +148,13 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun save(context: Context, target: Uri) {
-        val bytes = _state.value.output ?: return
-        val ok = FileGateway.writeToUri(context, bytes, target)
-        _state.value = _state.value.copy(status = if (ok) "Saved scan PDF" else "Save failed")
+    fun save(context: Context, target: Uri, onComplete: (Boolean) -> Unit = {}) {
+        viewModelScope.launch {
+            val bytes = _state.value.output ?: run { onComplete(false); return@launch }
+            val ok = withContext(Dispatchers.IO) { FileGateway.writeToUri(context, bytes, target) }
+            _state.value = _state.value.copy(status = if (ok) "Saved scan PDF" else "Save failed")
+            onComplete(ok)
+        }
     }
 
     fun lastPage(): ByteArray? = pages.lastOrNull()

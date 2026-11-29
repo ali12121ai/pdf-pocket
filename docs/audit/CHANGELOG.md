@@ -17,3 +17,15 @@
 - AUD-13: OCR text field bound to ViewModel state.
 
 Verification: debug build exit 0; 11 JVM tests pass; 8 instrumented tests pass; fixed-cache-name grep returns zero.
+
+## Iteration 3 — independent critique repairs (2026-11-29)
+
+Fresh evaluator rejected sign-off on iteration 2. Verified and repaired:
+- CRIT-01 (P0): `openDocument()` did not register the URI, so encrypted PDFs could not be unlocked. Now registers the URI and avoids a redundant viewer launch. Regression test `OpenDocumentTest` added.
+- CRIT-02: `sourceBytes()` and remaining SAF reads/writes moved to `Dispatchers.IO`; `save()` gained a completion callback so ads fire only after a successful save.
+- CRIT-03: scan share file uses a unique temp file and background I/O; `ScanViewModel.save()` also uses IO + completion callback.
+- CRIT-04: page grid no longer leaves permanent spinners for pages beyond the visible window.
+- CRIT-05: rewarded ads are consent-gated and no longer grant when unavailable.
+- CRIT-06: removed remaining `!!` on parsed page indices and repository context.
+
+Verification: debug build exit 0; 11 JVM tests pass; 9 instrumented tests pass (including the new encrypted-open regression); release v2 signature and zipalign-16KB pass.

@@ -186,7 +186,8 @@ class PdfRepository(private val context: Context?) {
     }
 
     suspend fun imagesForIndices(bytes: ByteArray, indices: List<Int>, quality: Int): List<ByteArray> = withContext(Dispatchers.IO) {
-        val source = File.createTempFile("pdf-pages-", ".pdf", context!!.cacheDir)
+        val ctx = context ?: error("Context required for rendering")
+        val source = File.createTempFile("pdf-pages-", ".pdf", ctx.cacheDir)
         source.writeBytes(bytes)
         val pfd = ParcelFileDescriptor.open(source, ParcelFileDescriptor.MODE_READ_ONLY)
         val renderer = PdfRenderer(pfd)
@@ -311,7 +312,8 @@ class PdfRepository(private val context: Context?) {
     }
 
     suspend fun renderPage(bytes: ByteArray, index: Int): Bitmap = withContext(Dispatchers.IO) {
-        val source = File.createTempFile("pdf-viewer-page-", ".pdf", context!!.cacheDir)
+        val ctx = context ?: error("Context required for rendering")
+        val source = File.createTempFile("pdf-viewer-page-", ".pdf", ctx.cacheDir)
         source.writeBytes(bytes)
         val pfd = ParcelFileDescriptor.open(source, ParcelFileDescriptor.MODE_READ_ONLY)
         val renderer = PdfRenderer(pfd)
@@ -333,7 +335,8 @@ class PdfRepository(private val context: Context?) {
     }
 
     suspend fun pagesToImages(bytes: ByteArray, quality: Int): List<ByteArray> = withContext(Dispatchers.IO) {
-        val source = File.createTempFile("pdf-viewer-source-", ".pdf", context!!.cacheDir)
+        val ctx = context ?: error("Context required for rendering")
+        val source = File.createTempFile("pdf-viewer-source-", ".pdf", ctx.cacheDir)
         source.writeBytes(bytes)
         val pfd = ParcelFileDescriptor.open(source, ParcelFileDescriptor.MODE_READ_ONLY)
         val renderer = PdfRenderer(pfd)

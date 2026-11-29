@@ -47,6 +47,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -55,6 +56,8 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.core.content.FileProvider
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.pdfpocket.ads.AdController
@@ -99,10 +102,10 @@ fun ToolSheet(tool: ToolKey, sessionId: String, onDismiss: () -> Unit) {
         if (uris.isNotEmpty()) vm.useImages(uris)
     }
     val saveLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
-        if (uri != null) vm.save(context, uri)
+        if (uri != null) vm.save(context, uri) { ok -> if (ok) recordCompletedAction(context) }
     }
     val saveImageLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("image/jpeg")) { uri ->
-        if (uri != null) vm.save(context, uri)
+        if (uri != null) vm.save(context, uri) { ok -> if (ok) recordCompletedAction(context) }
     }
 
     LaunchedEffect(Unit) {
@@ -138,7 +141,6 @@ fun ToolSheet(tool: ToolKey, sessionId: String, onDismiss: () -> Unit) {
             onSave = {
                 if (ui.outputName.endsWith(".jpg")) saveImageLauncher.launch(ui.outputName)
                 else saveLauncher.launch(ui.outputName)
-                recordCompletedAction(context)
             },
             onShare = {
                 ui.outputPath?.let { shareOutput(context, it, ui.outputName) }
@@ -329,7 +331,9 @@ private fun PageGrid(vm: PdfViewModel) {
     val ui by vm.state.collectAsState()
     val repo = remember { PdfRepository(context) }
     val bitmaps = remember { mutableStateMapOf<Int, Bitmap>() }
-    val bytes = PdfSessionStore.read(ui.viewPath)
+    val bytes by produceState(initialValue = null as ByteArray?, ui.viewPath) {
+        value = withContext(Dispatchers.IO) { PdfSessionStore.read(ui.viewPath) }
+    }
     // The 3-column grid shows about 12 pages at 420.dp. Rendering every page at 2x
     // ARGB_8888 was the dominant OOM risk for ordinary documents.
     val maxVisible = 12
@@ -365,8 +369,10 @@ private fun PageGrid(vm: PdfViewModel) {
                 val bitmap = bitmaps[index]
                 if (bitmap != null) {
                     Image(bitmap.asImageBitmap(), contentDescription = "Page ${index + 1}", modifier = Modifier.fillMaxSize())
-                } else {
+                } else if (index < maxVisible) {
                     CircularProgressIndicator(Modifier.align(Alignment.Center))
+                } else {
+                    Text("Page ${index + 1}", modifier = Modifier.align(Alignment.Center))
                 }
                 Checkbox(
                     checked = index in ui.selectedPages,

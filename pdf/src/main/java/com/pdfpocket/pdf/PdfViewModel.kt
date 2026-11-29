@@ -191,7 +191,9 @@ class PdfViewModel(app: Application) : AndroidViewModel(app) {
             }
             val encrypted = runCatching { repo.isEncrypted(bytes) }.getOrDefault(false)
             val count = if (encrypted) 0 else runCatching { repo.pageCount(java.io.ByteArrayInputStream(bytes)) }.getOrDefault(0)
-            val file = PdfFileInfo(displayName(uri), count, encrypted)
+            val name = withContext(Dispatchers.IO) { displayName(uri) }
+            uris.add(uri)
+            val file = PdfFileInfo(name, count, encrypted)
             _state.value = PdfUiState(
                 files = listOf(file),
                 fileNames = listOf(file.name),
@@ -201,7 +203,6 @@ class PdfViewModel(app: Application) : AndroidViewModel(app) {
                 fileLoaded = true,
                 viewPath = if (encrypted) null else storeView(bytes),
             )
-            openViewer()
         }
     }
 
@@ -336,6 +337,8 @@ class PdfViewModel(app: Application) : AndroidViewModel(app) {
             _state.value = _state.value.copy(status = "Use format from>to, e.g. 1>3")
             return
         }
+        val from = parts[0]!! - 1
+        val to = parts[1]!! - 1
         viewModelScope.launch {
             val source = openSource()
             if (source == null) {
@@ -343,7 +346,7 @@ class PdfViewModel(app: Application) : AndroidViewModel(app) {
                 return@launch
             }
             applyResult(
-                runCatching { repo.movePage(source, parts[0]!! - 1, parts[1]!! - 1) },
+                runCatching { repo.movePage(source, from, to) },
                 "Moved page ${parts[0]} to position ${parts[1]}",
                 "pdf_move",
             )
@@ -392,12 +395,15 @@ class PdfViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private fun sourceBytes(): ByteArray? =
+    private suspend fun sourceBytes(): ByteArray? = withContext(Dispatchers.IO) {
         if (uris.isNotEmpty()) {
-            getApplication<Application>().contentResolver.openInputStream(uris.first())?.use { it.readBytes() }
+            runCatching {
+                getApplication<Application>().contentResolver.openInputStream(uris.first())?.use { it.readBytes() }
+            }.getOrNull()
         } else {
-            sampleFiles.firstOrNull()?.readBytes()
+            runCatching { sampleFiles.firstOrNull()?.readBytes() }.getOrNull()
         }
+    }
 
     fun openViewer() {
         viewModelScope.launch {
@@ -629,13 +635,14 @@ class PdfViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun save(context: Context, target: Uri) {
+    fun save(context: Context, target: Uri, onComplete: (Boolean) -> Unit = {}) {
         viewModelScope.launch {
-            val bytes = readOutput() ?: return@launch
+            val bytes = readOutput() ?: run { onComplete(false); return@launch }
             val ok = withContext(Dispatchers.IO) { FileGateway.writeToUri(context, bytes, target) }
             _state.value = _state.value.copy(
                 status = if (ok) "Saved PDF to chosen location" else "Save failed",
             )
+            onComplete(ok)
         }
     }
 

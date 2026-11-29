@@ -80,7 +80,10 @@ import com.pdfpocket.ads.AdController
 import com.pdfpocket.coreui.PrimaryButton
 import com.pdfpocket.coreui.SecondaryButton
 import kotlinx.coroutines.guava.await
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.Executors
 
@@ -130,7 +133,7 @@ fun ScanScreen(modifier: Modifier = Modifier, onClose: () -> Unit = {}) {
     }
 
     val saveLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
-        if (uri != null) vm.save(context, uri)
+        if (uri != null) vm.save(context, uri) { ok -> if (ok) recordCompletedScanAction(context) }
     }
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) {
@@ -210,21 +213,26 @@ fun ScanScreen(modifier: Modifier = Modifier, onClose: () -> Unit = {}) {
                 count = ui.pageCount,
                 onSave = {
                     saveLauncher.launch("scan-${System.currentTimeMillis()}.pdf")
-                    recordCompletedScanAction(context)
                 },
                 onShare = {
                     val bytes = ui.output ?: return@ScanResultScreen
-                    val dir = java.io.File(context.cacheDir, "scan-share").apply { mkdirs() }
-                    val file = java.io.File(dir, "scan.pdf")
-                    file.writeBytes(bytes)
-                    val uri = androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
-                    val intent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
-                        type = "application/pdf"
-                        putExtra(android.content.Intent.EXTRA_STREAM, uri)
-                        addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    CoroutineScope(Dispatchers.IO).launch {
+                        val dir = java.io.File(context.cacheDir, "scan-share").apply { mkdirs() }
+                        val file = java.io.File.createTempFile("scan-share-", ".pdf", dir)
+                        file.writeBytes(bytes)
+                        withContext(Dispatchers.Main) {
+                            val uri = androidx.core.content.FileProvider.getUriForFile(
+                                context, "${context.packageName}.fileprovider", file,
+                            )
+                            val intent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                                type = "application/pdf"
+                                putExtra(android.content.Intent.EXTRA_STREAM, uri)
+                                addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            }
+                            context.startActivity(android.content.Intent.createChooser(intent, "Share scan"))
+                            recordCompletedScanAction(context)
+                        }
                     }
-                    context.startActivity(android.content.Intent.createChooser(intent, "Share scan"))
-                    recordCompletedScanAction(context)
                 },
                 onDone = { requestClose() },
                 modifier = modifier,

@@ -20,8 +20,12 @@ To be filled from source: 6 Gradle modules, 45 Kotlin files, 7 instrumented test
 - build exit 0; 11 JVM tests; 8 instrumented tests; fixed-cache-name grep 0 hits.
 - All AUD-01..AUD-11 implemented. Awaiting independent critique (Stage F) before final sign-off.
 
+## Iteration 3
+Independent critique rejected iteration-2 sign-off; P0 URI-registration regression confirmed and fixed; all P1 residuals fixed. Final verification: build 0, 11 JVM + 9 instrumented tests pass, release v2 + zipalign pass.
+
 ## Not yet checked
 Physical-device camera, real AdMob/Billing responses, large-PDF benchmarks, third-party CVE scan.
+
 
 
 ## R1 findings (parent inspection, before subagent synthesis)

@@ -16,5 +16,9 @@ Baseline: 10 JVM tests + 8 instrumented tests pass. Coverage is concentrated in 
 | Documents search/folders | none | UI and SAF fallback untested |
 | Error paths | `PdfSecurityTest`, `PdfSecurityDeviceTest` | Corrupt file, denied permission, failed save untested |
 
-## Regression tests added in iteration 2
-To be recorded after implementation.
+## Regression tests added
+- Iteration 2: `P12RulesTest.auditSessionStorePurgesStaleDirectories` (session purge).
+- Iteration 3: `OpenDocumentTest.openDocumentRegistersUriAndEncryptedPdfCanBeUnlocked` (critical encrypted-open regression).
+
+## Current status
+11 JVM tests pass; 9 instrumented tests pass. Gaps remain for camera/lifecycle, ad consent, large documents and concurrent operations.

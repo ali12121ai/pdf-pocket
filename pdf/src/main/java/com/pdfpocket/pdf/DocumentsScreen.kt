@@ -167,13 +167,13 @@ fun DocumentsScreen(modifier: Modifier = Modifier, sessionId: String = "document
             password = ""
             showPassword = true
         } else if (ui.viewPath != null && !showPassword) {
-            viewerBytes = PdfSessionStore.read(ui.viewPath)
+            viewerBytes = withContext(Dispatchers.IO) { PdfSessionStore.read(ui.viewPath) }
             if (viewerBytes != null) viewerOpen = true
         }
     }
     LaunchedEffect(ui.viewPath, openAfterUnlock) {
         if (openAfterUnlock && ui.viewPath != null) {
-            viewerBytes = PdfSessionStore.read(ui.viewPath)
+            viewerBytes = withContext(Dispatchers.IO) { PdfSessionStore.read(ui.viewPath) }
             if (viewerBytes != null) viewerOpen = true
             openAfterUnlock = false
         }
