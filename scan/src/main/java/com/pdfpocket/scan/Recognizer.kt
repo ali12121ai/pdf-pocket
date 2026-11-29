@@ -3,14 +3,20 @@ package com.pdfpocket.scan
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.os.Handler
+import android.os.Looper
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import com.googlecode.tesseract.android.TessBaseAPI
 import java.io.File
+import java.util.concurrent.Executors
 
 /** English via ML Kit, Arabic via on-device Tesseract with bundled ara.traineddata. */
 object Recognizer {
+    private val worker = Executors.newSingleThreadExecutor { Thread(it, "pdfpocket-ocr") }
+    private val main = Handler(Looper.getMainLooper())
+
     fun recognize(context: Context, jpeg: ByteArray, onResult: (String) -> Unit) {
         val bitmap = BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size)
         if (bitmap == null) {
@@ -20,21 +26,35 @@ object Recognizer {
         val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
         recognizer.process(InputImage.fromBitmap(bitmap, 0))
             .addOnSuccessListener { latin ->
-                val arabic = runCatching { arabicText(context, bitmap) }.onFailure { android.util.Log.e("PDFPocketOcr", "arabic failed", it) }.getOrDefault("")
-                val parts = listOf(latin.text, arabic)
-                    .map { it.trim() }
-                    .filter { it.isNotEmpty() }
-                    .distinct()
-                onResult(parts.joinToString("\n").ifBlank { "No text found" })
+                worker.execute {
+                    val arabic = runCatching { arabicText(context, bitmap) }
+                        .onFailure { android.util.Log.e("PDFPocketOcr", "arabic failed", it) }
+                        .getOrDefault("")
+                    val parts = listOf(latin.text, arabic)
+                        .map { it.trim() }
+                        .filter { it.isNotEmpty() }
+                        .distinct()
+                    deliver(parts.joinToString("\n").ifBlank { "No text found" }, bitmap, onResult)
+                }
             }
             .addOnFailureListener { error ->
-                val arabic = runCatching { arabicText(context, bitmap) }.onFailure { android.util.Log.e("PDFPocketOcr", "arabic failed", it) }.getOrDefault("")
-                onResult(arabic.ifBlank { "OCR failed: ${error.message}" })
+                worker.execute {
+                    val arabic = runCatching { arabicText(context, bitmap) }
+                        .onFailure { android.util.Log.e("PDFPocketOcr", "arabic failed", it) }
+                        .getOrDefault("")
+                    deliver(arabic.ifBlank { "OCR failed: ${error.message}" }, bitmap, onResult)
+                }
             }
     }
 
+    private fun deliver(text: String, bitmap: Bitmap, onResult: (String) -> Unit) {
+        main.post {
+            runCatching { onResult(text) }
+            if (!bitmap.isRecycled) bitmap.recycle()
+        }
+    }
+
     private fun arabicText(context: Context, bitmap: Bitmap): String {
-        android.util.Log.d("PDFPocketOcr", "arabicText start")
         val root = File(context.filesDir, "tesseract")
         val tessData = File(root, "tessdata")
         tessData.mkdirs()
@@ -49,11 +69,9 @@ object Recognizer {
         }
         val api = TessBaseAPI()
         return try {
-            val ok = api.init(root.absolutePath, "ara")
-            if (!ok) return ""
+            if (!api.init(root.absolutePath, "ara")) return ""
             api.setImage(bitmap)
-            val text = api.getUTF8Text() ?: ""
-            text
+            api.getUTF8Text() ?: ""
         } finally {
             api.end()
         }

@@ -78,6 +78,19 @@ class P12RulesTest {
     }
 
     @Test
+    fun auditSessionStorePurgesStaleDirectories() {
+        val dir = File(System.getProperty("java.io.tmpdir"), "pdfpocket-purge-test-${System.nanoTime()}")
+        val root = File(dir, "pdf-sessions")
+        val stale = File(root, "old"); stale.mkdirs()
+        val fresh = File(root, "new"); fresh.mkdirs()
+        stale.setLastModified(System.currentTimeMillis() - 25L * 60 * 60 * 1000)
+        PdfSessionStore.purgeStale(dir)
+        assertTrue(!stale.exists())
+        assertTrue(fresh.exists())
+        dir.deleteRecursively()
+    }
+
+    @Test
     fun p12SessionsAreIsolatedAndDisposable() {
         val dir = File(System.getProperty("java.io.tmpdir"), "pdfpocket-session-test-${System.nanoTime()}")
         val a = PdfSessionStore.write(dir, "session-A", "a.pdf", "AAA".toByteArray())

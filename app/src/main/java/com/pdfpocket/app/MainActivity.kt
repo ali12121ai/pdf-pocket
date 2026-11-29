@@ -22,6 +22,7 @@ import com.pdfpocket.coreui.PdfBottomBar
 import com.pdfpocket.coreui.PocketTheme
 import com.pdfpocket.coreui.ThemePreference
 import com.pdfpocket.data.Analytics
+import com.pdfpocket.pdf.PdfSessionStore
 import com.pdfpocket.pdf.PdfToolScreen
 import com.pdfpocket.scan.ScanScreen
 
@@ -30,6 +31,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         window.statusBarColor = 0xFFF4F7F7.toInt()
         WindowInsetsControllerCompat(window, window.decorView).isAppearanceLightStatusBars = true
+        PdfSessionStore.purgeStale(cacheDir)
         AdController.initialize(this)
         ThemePreference.load(this)
         setContent {

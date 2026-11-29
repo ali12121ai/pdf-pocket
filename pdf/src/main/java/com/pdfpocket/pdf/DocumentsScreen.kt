@@ -69,7 +69,7 @@ fun DocumentsScreen(modifier: Modifier = Modifier, sessionId: String = "document
     val vm: PdfViewModel = viewModel(key = sessionId)
     val ui by vm.state.collectAsState()
     val repo = remember { PdfRepository(context) }
-    val db = remember { Room.databaseBuilder(context, PocketDatabase::class.java, "pocket.db").addMigrations(com.pdfpocket.data.MIGRATION_1_2).build() }
+    val db = remember { Room.databaseBuilder(context.applicationContext, PocketDatabase::class.java, "pocket.db").addMigrations(com.pdfpocket.data.MIGRATION_1_2).build() }
     val recents by db.dao().recentFiles().collectAsState(initial = emptyList())
     var documents by remember { mutableStateOf<List<DevicePdf>>(emptyList()) }
     var folders by remember { mutableStateOf(FolderStore.list(context)) }
@@ -86,18 +86,25 @@ fun DocumentsScreen(modifier: Modifier = Modifier, sessionId: String = "document
     }
     val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) {
-            val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
-            context.contentResolver.takePersistableUriPermission(uri, flags)
+            context.contentResolver.takePersistableUriPermission(
+                uri, Intent.FLAG_GRANT_READ_URI_PERMISSION,
+            )
             FolderStore.add(context, uri)
             folders = FolderStore.list(context)
         }
     }
 
     LaunchedEffect(Unit) { vm.setSession(sessionId) }
-    DisposableEffect(Unit) { onDispose { vm.dispose() } }
+    DisposableEffect(Unit) {
+        onDispose {
+            vm.dispose()
+            db.close()
+        }
+    }
 
     LaunchedEffect(folders) {
-        val list = mutableListOf<DevicePdf>()
+        val list = withContext(Dispatchers.IO) {
+        val collected = mutableListOf<DevicePdf>()
         folders.forEach { tree ->
             runCatching {
                 val children = DocumentsContract.buildChildDocumentsUriUsingTree(
@@ -114,7 +121,7 @@ fun DocumentsScreen(modifier: Modifier = Modifier, sessionId: String = "document
                     while (cursor.moveToNext()) {
                         if (cursor.getString(cursor.getColumnIndex(DocumentsContract.Document.COLUMN_MIME_TYPE)) != "application/pdf") continue
                         val id = cursor.getString(idIndex)
-                        list.add(
+                        collected.add(
                             DevicePdf(
                                 uri = DocumentsContract.buildDocumentUriUsingTree(tree, id),
                                 name = cursor.getString(nameIndex),
@@ -139,7 +146,7 @@ fun DocumentsScreen(modifier: Modifier = Modifier, sessionId: String = "document
                 val nameIndex = cursor.getColumnIndex(MediaStore.Files.FileColumns.DISPLAY_NAME)
                 val sizeIndex = cursor.getColumnIndex(MediaStore.Files.FileColumns.SIZE)
                 while (cursor.moveToNext()) {
-                    list.add(
+                    collected.add(
                         DevicePdf(
                             uri = Uri.withAppendedPath(media, cursor.getString(idIndex)),
                             name = if (nameIndex >= 0) cursor.getString(nameIndex) else "document.pdf",
@@ -149,6 +156,8 @@ fun DocumentsScreen(modifier: Modifier = Modifier, sessionId: String = "document
                     )
                 }
             }
+        }
+        collected
         }
         documents = list.distinctBy { it.uri.toString() }
     }
@@ -234,8 +243,7 @@ fun DocumentsScreen(modifier: Modifier = Modifier, sessionId: String = "document
 }
 
 private fun openDocument(vm: PdfViewModel, uri: Uri, db: PocketDatabase) {
-    vm.addFiles(listOf(uri))
-    vm.openViewer()
+    vm.openDocument(uri)
     kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
         db.dao().insertRecent(RecentFile(displayName = uri.lastPathSegment ?: "document.pdf", uri = uri.toString(), mimeType = "application/pdf", pageCount = 0))
     }

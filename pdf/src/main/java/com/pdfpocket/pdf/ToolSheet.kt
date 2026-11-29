@@ -41,6 +41,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -56,6 +57,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.pdfpocket.ads.AdController
 import java.io.ByteArrayInputStream
 import java.io.File
 
@@ -136,8 +138,12 @@ fun ToolSheet(tool: ToolKey, sessionId: String, onDismiss: () -> Unit) {
             onSave = {
                 if (ui.outputName.endsWith(".jpg")) saveImageLauncher.launch(ui.outputName)
                 else saveLauncher.launch(ui.outputName)
+                recordCompletedAction(context)
             },
-            onShare = { ui.outputPath?.let { shareOutput(context, it, ui.outputName) } },
+            onShare = {
+                ui.outputPath?.let { shareOutput(context, it, ui.outputName) }
+                recordCompletedAction(context)
+            },
             onPreview = { showResult = false },
             onClose = { showResult = false; vm.dispose(); onDismiss() },
             modifier = Modifier.fillMaxSize(),
@@ -324,13 +330,24 @@ private fun PageGrid(vm: PdfViewModel) {
     val repo = remember { PdfRepository(context) }
     val bitmaps = remember { mutableStateMapOf<Int, Bitmap>() }
     val bytes = PdfSessionStore.read(ui.viewPath)
+    // The 3-column grid shows about 12 pages at 420.dp. Rendering every page at 2x
+    // ARGB_8888 was the dominant OOM risk for ordinary documents.
+    val maxVisible = 12
     LaunchedEffect(ui.pageCount, ui.viewPath) {
         bytes?.let { source ->
-            (0 until ui.pageCount).forEach { index ->
+            val keep = (0 until minOf(ui.pageCount, maxVisible)).toSet()
+            (bitmaps.keys - keep).forEach { bitmaps.remove(it) }
+            keep.forEach { index ->
                 if (index !in bitmaps) {
                     runCatching { repo.renderPage(source, index) }.onSuccess { bitmaps[index] = it }
                 }
             }
+        }
+    }
+    DisposableEffect(Unit) {
+        onDispose {
+            bitmaps.values.forEach { it.recycle() }
+            bitmaps.clear()
         }
     }
     if (bytes == null || ui.pageCount == 0) {
@@ -392,6 +409,12 @@ private fun ResultScreen(
             TextButton(onClick = onClose) { Text("Done") }
         }
     }
+}
+
+private fun recordCompletedAction(context: android.content.Context) {
+    val activity = context as? android.app.Activity ?: return
+    AdController.onUserAction()
+    AdController.maybeShowInterstitial(activity)
 }
 
 private fun shareOutput(context: android.content.Context, path: String, name: String) {

@@ -42,7 +42,7 @@ class PdfRepository(private val context: Context?) {
         merger.destinationStream = result
         inputs.forEach { merger.addSource(it) }
         try {
-            merger.mergeDocuments(MemoryUsageSetting.setupMainMemoryOnly())
+            merger.mergeDocuments(MemoryUsageSetting.setupTempFileOnly())
         } finally {
             inputs.forEach { it.close() }
         }
@@ -186,7 +186,7 @@ class PdfRepository(private val context: Context?) {
     }
 
     suspend fun imagesForIndices(bytes: ByteArray, indices: List<Int>, quality: Int): List<ByteArray> = withContext(Dispatchers.IO) {
-        val source = File(context!!.cacheDir, "pages-source.pdf")
+        val source = File.createTempFile("pdf-pages-", ".pdf", context!!.cacheDir)
         source.writeBytes(bytes)
         val pfd = ParcelFileDescriptor.open(source, ParcelFileDescriptor.MODE_READ_ONLY)
         val renderer = PdfRenderer(pfd)
@@ -311,7 +311,7 @@ class PdfRepository(private val context: Context?) {
     }
 
     suspend fun renderPage(bytes: ByteArray, index: Int): Bitmap = withContext(Dispatchers.IO) {
-        val source = File(context!!.cacheDir, "viewer-page.pdf")
+        val source = File.createTempFile("pdf-viewer-page-", ".pdf", context!!.cacheDir)
         source.writeBytes(bytes)
         val pfd = ParcelFileDescriptor.open(source, ParcelFileDescriptor.MODE_READ_ONLY)
         val renderer = PdfRenderer(pfd)
@@ -333,7 +333,7 @@ class PdfRepository(private val context: Context?) {
     }
 
     suspend fun pagesToImages(bytes: ByteArray, quality: Int): List<ByteArray> = withContext(Dispatchers.IO) {
-        val source = File(context!!.cacheDir, "viewer-source.pdf")
+        val source = File.createTempFile("pdf-viewer-source-", ".pdf", context!!.cacheDir)
         source.writeBytes(bytes)
         val pfd = ParcelFileDescriptor.open(source, ParcelFileDescriptor.MODE_READ_ONLY)
         val renderer = PdfRenderer(pfd)
@@ -437,7 +437,7 @@ class PdfRepository(private val context: Context?) {
     suspend fun compress(input: InputStream, quality: Int): ByteArray = withContext(Dispatchers.IO) {
         val bytes = input.use { it.readBytes() }
         val ctx = context ?: error("Context required for JPEG compression")
-        val sourceFile = File(ctx.cacheDir, "compress-source.pdf")
+        val sourceFile = File.createTempFile("pdf-compress-", ".pdf", ctx.cacheDir)
         sourceFile.writeBytes(bytes)
         val pfd = ParcelFileDescriptor.open(sourceFile, ParcelFileDescriptor.MODE_READ_ONLY)
         val renderer = PdfRenderer(pfd)

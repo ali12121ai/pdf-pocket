@@ -16,8 +16,13 @@ To be filled from source: 6 Gradle modules, 45 Kotlin files, 7 instrumented test
 ## Findings
 (none yet — discovery phase)
 
+## Iteration 2 verification
+- build exit 0; 11 JVM tests; 8 instrumented tests; fixed-cache-name grep 0 hits.
+- All AUD-01..AUD-11 implemented. Awaiting independent critique (Stage F) before final sign-off.
+
 ## Not yet checked
-Everything except build/test baseline. Next: parallel domain inspection, then parent verification of every High/Critical claim.
+Physical-device camera, real AdMob/Billing responses, large-PDF benchmarks, third-party CVE scan.
+
 
 ## R1 findings (parent inspection, before subagent synthesis)
 

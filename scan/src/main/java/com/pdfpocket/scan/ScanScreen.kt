@@ -6,6 +6,8 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.os.Handler
+import android.os.Looper
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.CameraSelector
@@ -74,12 +76,12 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.pdfpocket.ads.AdController
 import com.pdfpocket.coreui.PrimaryButton
 import com.pdfpocket.coreui.SecondaryButton
 import kotlinx.coroutines.guava.await
 import kotlinx.coroutines.launch
 import java.io.ByteArrayOutputStream
-import java.nio.ByteBuffer
 import java.util.concurrent.Executors
 
 @Composable
@@ -151,21 +153,25 @@ fun ScanScreen(modifier: Modifier = Modifier, onClose: () -> Unit = {}) {
                         val plane = image.planes[0]
                         val w = (image.width / 4).coerceAtLeast(1)
                         val h = (image.height / 4).coerceAtLeast(1)
-                        val luma = ByteArray(w * h)
+                        val pixels = IntArray(w * h)
                         for (y in 0 until h) {
                             for (x in 0 until w) {
-                                luma[y * w + x] = plane.buffer.get(y * plane.rowStride + x * plane.pixelStride)
+                                val v = plane.buffer.get(y * plane.rowStride + x * plane.pixelStride).toInt() and 0xFF
+                                pixels[y * w + x] = 0xFF000000.toInt() or (v shl 16) or (v shl 8) or v
                             }
                         }
-                        val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.RGB_565)
-                        bitmap.copyPixelsFromBuffer(ByteBuffer.wrap(luma))
+                        val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                        bitmap.setPixels(pixels, 0, w, 0, 0, w, h)
                         val out = ByteArrayOutputStream()
                         bitmap.compress(Bitmap.CompressFormat.JPEG, 70, out)
                         bitmap.recycle()
-                        margins = ScanCropper.autoMargins(out.toByteArray())
-                        scanning = false
+                        val detected = ScanCropper.autoMargins(out.toByteArray())
+                        Handler(Looper.getMainLooper()).post {
+                            margins = detected
+                            scanning = false
+                        }
                     } catch (_: Exception) {
-                        scanning = true
+                        Handler(Looper.getMainLooper()).post { scanning = true }
                     } finally {
                         image.close()
                     }
@@ -202,10 +208,14 @@ fun ScanScreen(modifier: Modifier = Modifier, onClose: () -> Unit = {}) {
         ui.output != null -> {
             ScanResultScreen(
                 count = ui.pageCount,
-                onSave = { saveLauncher.launch("scan-${System.currentTimeMillis()}.pdf") },
+                onSave = {
+                    saveLauncher.launch("scan-${System.currentTimeMillis()}.pdf")
+                    recordCompletedScanAction(context)
+                },
                 onShare = {
                     val bytes = ui.output ?: return@ScanResultScreen
-                    val file = java.io.File(context.cacheDir, "scan-share.pdf")
+                    val dir = java.io.File(context.cacheDir, "scan-share").apply { mkdirs() }
+                    val file = java.io.File(dir, "scan.pdf")
                     file.writeBytes(bytes)
                     val uri = androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
                     val intent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
@@ -214,6 +224,7 @@ fun ScanScreen(modifier: Modifier = Modifier, onClose: () -> Unit = {}) {
                         addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
                     }
                     context.startActivity(android.content.Intent.createChooser(intent, "Share scan"))
+                    recordCompletedScanAction(context)
                 },
                 onDone = { requestClose() },
                 modifier = modifier,
@@ -379,7 +390,7 @@ private fun PagesScreen(
             val page = vm.lastPage()
             if (page != null) Recognizer.recognize(context, page) { vm.setOcrText(it) }
         }
-        OutlinedTextField(value = ocrInput, onValueChange = onOcrInput, label = { Text("Editable OCR result") }, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(value = ui.ocrText, onValueChange = { vm.setOcrText(it) }, label = { Text("Editable OCR result") }, modifier = Modifier.fillMaxWidth())
         SecondaryButton("Copy text") {
             val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
             clipboard.setPrimaryClip(ClipData.newPlainText("OCR", ui.ocrText))
@@ -387,6 +398,12 @@ private fun PagesScreen(
         Text(ui.ocrText)
         TextButton(onClick = { vm.closePages() }) { Text("Back to camera") }
     }
+}
+
+private fun recordCompletedScanAction(context: Context) {
+    val activity = context as? android.app.Activity ?: return
+    AdController.onUserAction()
+    AdController.maybeShowInterstitial(activity)
 }
 
 @Composable

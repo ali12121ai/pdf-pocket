@@ -18,4 +18,11 @@ object PdfSessionStore {
     fun clear(cacheDir: File, session: String) {
         File(cacheDir, "pdf-sessions/$session").deleteRecursively()
     }
+
+    /** Purge session directories older than 24 hours on app start. */
+    fun purgeStale(cacheDir: File) {
+        val root = File(cacheDir, "pdf-sessions")
+        val cutoff = System.currentTimeMillis() - 24L * 60 * 60 * 1000
+        root.listFiles()?.filter { it.isDirectory && it.lastModified() < cutoff }?.forEach { it.deleteRecursively() }
+    }
 }

@@ -59,13 +59,20 @@ object AdController {
 
     fun initialize(activity: Activity) {
         MobileAds.initialize(activity) {}
-        loadInterstitial(activity)
-        loadRewarded(activity)
-        requestConsent(activity)
         setupBilling(activity)
+        requestConsent(activity) {
+            if (canRequestAds(activity)) {
+                loadInterstitial(activity)
+                loadRewarded(activity)
+            }
+        }
     }
 
-    fun requestConsent(activity: Activity) {
+    private fun canRequestAds(activity: Activity): Boolean = runCatching {
+        UserMessagingPlatform.getConsentInformation(activity).canRequestAds()
+    }.getOrDefault(false)
+
+    fun requestConsent(activity: Activity, onReady: () -> Unit = {}) {
         val params = com.google.android.ump.ConsentRequestParameters.Builder()
             .setTagForUnderAgeOfConsent(false)
             .build()
@@ -76,9 +83,10 @@ object AdController {
                 {
                     UserMessagingPlatform.loadAndShowConsentFormIfRequired(activity) { error ->
                         error?.let { android.util.Log.w("PDFPocketAds", "Consent: ${it.message}") }
+                        onReady()
                     }
                 },
-                { error -> android.util.Log.w("PDFPocketAds", "Consent update: ${error.message}") },
+                { error -> android.util.Log.w("PDFPocketAds", "Consent update: ${error.message}"); onReady() },
             )
     }
 
@@ -109,7 +117,7 @@ object AdController {
     fun onUserAction() { actions++ }
 
     fun maybeShowInterstitial(activity: Activity) {
-        if (isAdsRemoved(activity)) return
+        if (isAdsRemoved(activity) || !canRequestAds(activity)) return
         val elapsed = System.currentTimeMillis() - lastShownMs
         if (actions < ACTIONS_BETWEEN || elapsed < MIN_SECONDS_BETWEEN * 1000) return
         interstitial?.let { ad ->
@@ -132,7 +140,7 @@ object AdController {
             rewarded = null
             loadRewarded(activity)
             Analytics.log(Analytics.REWARDED_COMPLETED)
-        } ?: onReward()
+        } ?: Toast.makeText(activity, "No ad available right now", Toast.LENGTH_SHORT).show()
     }
 
     fun isAdsRemoved(context: Context): Boolean =
@@ -197,6 +205,8 @@ object AdController {
     fun Banner() {
         val context = LocalContext.current
         if (isAdsRemoved(context)) return
+        val activity = context as? Activity
+        if (activity != null && !canRequestAds(activity)) return
         AndroidView(
             factory = {
                 AdView(context).apply {
