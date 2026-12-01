@@ -52,9 +52,7 @@ android {
 
     packaging {
         resources {
-            excludes += "META-INF/versions/9/OSGI-INF/MANIFEST.MF"
-            excludes += "META-INF/versions/10/OSGI-INF/MANIFEST.MF"
-            excludes += "META-INF/versions/11/OSGI-INF/MANIFEST.MF"
+            excludes += "META-INF/versions/*/OSGI-INF/MANIFEST.MF"
         }
     }
 

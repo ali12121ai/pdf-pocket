@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.concurrent.atomic.AtomicLong
 
 data class ScanUiState(
     val pageCount: Int = 0,
@@ -32,6 +33,7 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
     val state: StateFlow<ScanUiState> = _state
     private val pages = mutableListOf<ByteArray>()
     private val originals = mutableListOf<ByteArray>()
+    private val lastCropMs = AtomicLong(0)
 
     fun onCameraReady() {
         _state.value = _state.value.copy(status = "Camera ready - point at the document", cameraReady = true)
@@ -57,18 +59,23 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun setAutoCrop(enabled: Boolean) {
-        val next = mutableListOf<ByteArray>()
-        originals.forEach { original ->
-            next.add(if (enabled) ScanCropper.crop(original, _state.value.margins) else original)
+        viewModelScope.launch {
+            val next = withContext(Dispatchers.IO) {
+                val box = mutableListOf<ByteArray>()
+                originals.forEach { original ->
+                    box.add(if (enabled) ScanCropper.crop(original, _state.value.margins) else original)
+                }
+                box
+            }
+            pages.clear()
+            pages.addAll(next)
+            _state.value = _state.value.copy(
+                autoCrop = enabled,
+                pageCount = pages.size,
+                status = if (enabled) "Auto-crop on" else "Auto-crop off - full frame",
+                output = null,
+            )
         }
-        pages.clear()
-        pages.addAll(next)
-        _state.value = _state.value.copy(
-            autoCrop = enabled,
-            pageCount = pages.size,
-            status = if (enabled) "Auto-crop on" else "Auto-crop off - full frame",
-            output = null,
-        )
     }
 
     fun adjustMargin(position: Int, value: Int) {
@@ -77,8 +84,19 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
         if (position !in updated.indices) return
         updated[position] = value
         val source = originals.getOrNull(index) ?: return
-        pages[index] = if (_state.value.autoCrop) ScanCropper.crop(source, updated) else source
-        _state.value = _state.value.copy(margins = updated, pageCount = pages.size, output = null)
+        val now = System.currentTimeMillis()
+        if (now - lastCropMs.get() < 120) {
+            _state.value = _state.value.copy(margins = updated, output = null)
+            return
+        }
+        lastCropMs.set(now)
+        viewModelScope.launch {
+            val cropped = withContext(Dispatchers.IO) {
+                if (_state.value.autoCrop) ScanCropper.crop(source, updated) else source
+            }
+            if (index in pages.indices) pages[index] = cropped
+            _state.value = _state.value.copy(margins = updated, pageCount = pages.size, output = null)
+        }
     }
 
     fun finishReview() {

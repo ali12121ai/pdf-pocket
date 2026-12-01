@@ -16,8 +16,8 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * English via ML Kit, Arabic via on-device Tesseract with bundled ara.traineddata.
- * Runs off the main thread; a single in-flight OCR is enforced (the newest request
- * wins and reports "busy" instead of stacking overlapping runs).
+ * All heavy work (decode, ML Kit, Tesseract) runs on a single background worker;
+ * results are delivered on the main thread. One in-flight OCR is enforced.
  */
 object Recognizer {
     private val worker = Executors.newSingleThreadExecutor { Thread(it, "pdfpocket-ocr") }
@@ -36,35 +36,42 @@ object Recognizer {
                 null
             }
             if (bitmap == null) {
-                finish("OCR failed: image could not be decoded", onResult)
+                finish("OCR failed: image could not be decoded", null, onResult)
                 return@execute
             }
             val recognizer: TextRecognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
             recognizer.process(InputImage.fromBitmap(bitmap, 0))
                 .addOnSuccessListener { latin ->
-                    val arabic = runCatching { arabicText(context, bitmap) }
-                        .onFailure { android.util.Log.e("PDFPocketOcr", "arabic failed", it) }
-                        .getOrDefault("")
-                    val parts = listOf(latin.text, arabic)
-                        .map { it.trim() }
-                        .filter { it.isNotEmpty() }
-                        .distinct()
-                    recognizer.close()
-                    finish(parts.joinToString("\n").ifBlank { "No text found" }, onResult)
+                    // Callback arrives on a background executor in practice, but never rely on
+                    // it: the heavy Arabic pass runs on our own worker regardless.
+                    worker.execute {
+                        val arabic = runCatching { arabicText(context, bitmap) }
+                            .onFailure { android.util.Log.e("PDFPocketOcr", "arabic failed", it) }
+                            .getOrDefault("")
+                        val parts = listOf(latin.text, arabic)
+                            .map { it.trim() }
+                            .filter { it.isNotEmpty() }
+                            .distinct()
+                        recognizer.close()
+                        finish(parts.joinToString("\n").ifBlank { "No text found" }, bitmap, onResult)
+                    }
                 }
                 .addOnFailureListener { error ->
-                    val arabic = runCatching { arabicText(context, bitmap) }
-                        .onFailure { android.util.Log.e("PDFPocketOcr", "arabic failed", it) }
-                        .getOrDefault("")
-                    recognizer.close()
-                    finish(arabic.ifBlank { "OCR failed: ${error.message}" }, onResult)
+                    worker.execute {
+                        val arabic = runCatching { arabicText(context, bitmap) }
+                            .onFailure { android.util.Log.e("PDFPocketOcr", "arabic failed", it) }
+                            .getOrDefault("")
+                        recognizer.close()
+                        finish(arabic.ifBlank { "OCR failed: ${error.message}" }, bitmap, onResult)
+                    }
                 }
         }
     }
 
-    private fun finish(text: String, onResult: (String) -> Unit) {
+    private fun finish(text: String, bitmap: Bitmap?, onResult: (String) -> Unit) {
         main.post {
             runCatching { onResult(text) }
+            if (bitmap != null && !bitmap.isRecycled) bitmap.recycle()
             inflight.set(false)
         }
     }

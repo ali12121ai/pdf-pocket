@@ -103,9 +103,26 @@
     "CRIT-03",
     "CRIT-04",
     "CRIT-05",
-    "CRIT-06"
+    "CRIT-06",
+    "F1",
+    "F2",
+    "F3",
+    "targetSdk36",
+    "ABI_filter",
+    "BC_1.82",
+    "billing_gating",
+    "billing_restore",
+    "billing_reconnect",
+    "analyzer_gate",
+    "ocr_worker",
+    "scan_crop_io"
   ],
-  "blocked": [],
+  "blocked": [
+    "physical-device camera/OCR/Android-16 run",
+    "real AdMob+Billing account verification",
+    "publishing authorization",
+    "IAP server-side receipt validation decision"
+  ],
   "decisions": [],
   "test_results": {
     "final_build": "BUILD SUCCESSFUL (2m 19s)",
@@ -115,6 +132,12 @@
     "it4_baseline_reproduced": {
       "build": "BUILD SUCCESSFUL (1m 23s)",
       "instrumented": "OK (9 tests) reproduced on fresh emulator boot"
+    },
+    "it4_final": {
+      "build": "exit 0",
+      "jvm": "11 pass",
+      "instrumented": "OK (9 tests)",
+      "release": "v2 true, zipalign exit 0, 45.6MB arm-only"
     }
   },
   "regression_history": [],
@@ -125,7 +148,7 @@
     "architecture": "acceptable with known debt",
     "ux": "unchanged identity, minor gaps remain"
   },
-  "phase": "PHASE_1_RECONCILIATION",
+  "phase": "COMPLETE",
   "iteration": 4,
   "plan_commit": "pending",
   "planned_fixes": [
@@ -147,7 +170,7 @@
   "previous_iterations": [
     3
   ],
-  "source_commit": "158ef9c",
+  "source_commit": "65f1aab",
   "remote_status": "in_sync with origin/main (0/0)",
   "objectives": [
     "reconcile audit history",
@@ -161,5 +184,19 @@
     "sc16KB page-size/native libs",
     "expansion testing",
     "production readiness gates"
-  ]
+  ],
+  "gates": {
+    "build": "PASS",
+    "tests": "PASS",
+    "pdf": "PASS (existing suites)",
+    "scanner": "PASS (code+tests; physical camera NOT VERIFIED)",
+    "memory": "PASS (no known unbounded allocations)",
+    "threading": "PASS (sweep verified)",
+    "billing": "PARTIAL (logic fixed; real account NOT VERIFIED)",
+    "security": "PASS (known accepted items documented)",
+    "compatibility": "PARTIAL (16KB ELF on arm64 verified previously; Android 16 device NOT VERIFIED)",
+    "storage": "PASS (SAF path tests)",
+    "ux": "PARTIAL (critical journeys; accessibility NOT VERIFIED)",
+    "documentation": "PASS"
+  }
 }

@@ -33,3 +33,11 @@ Source commit: `158ef9c` (baseline). All fixes below verified by build + tests a
 - Debug build exit 0 after each change.
 - JVM tests pass; instrumented `OK (9 tests)` re-run after all changes.
 - No source changes after the final test run in this batch.
+
+## Critique follow-up (same iteration)
+Independent critic verified the batch but found two OCR regressions and one missed path:
+- F1 P1: `arabicText` ran inline in ML Kit listeners (main-thread risk). Fix: heavy work re-wrapped in the OCR worker; results posted to main.
+- F2 P2: decoded bitmap not recycled. Fix: recycle after delivery in `finish` (worker-context copy).
+- F3 P2: `ScanViewModel.adjustMargin`/`setAutoCrop` still cropped full-res on Main per slider tick. Fix: moved to `viewModelScope` + IO with a 120ms throttle; margin-only updates remain instant.
+- Packaging: OSGi manifest excludes now wildcard all `META-INF/versions/*/OSGI-INF/MANIFEST.MF`; dead import removed.
+Verification: build exit 0, JVM tests pass, instrumented `OK (9 tests)` after final changes. Remaining test gaps documented in TEST_COVERAGE.md.
