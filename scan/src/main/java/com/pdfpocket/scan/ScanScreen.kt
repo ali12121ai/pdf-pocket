@@ -53,11 +53,13 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -84,8 +86,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.math.max
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 
 @Composable
 fun ScanScreen(modifier: Modifier = Modifier, onClose: () -> Unit = {}) {
@@ -101,6 +105,7 @@ fun ScanScreen(modifier: Modifier = Modifier, onClose: () -> Unit = {}) {
     var scanning by remember { mutableStateOf(true) }
     var showDiscard by remember { mutableStateOf(false) }
     var ocrInput by remember { mutableStateOf("") }
+    val analysisGate = remember { AtomicBoolean(true) }
     val activity = context as? android.app.Activity
 
     val transition = rememberInfiniteTransition(label = "scanBorder")
@@ -146,6 +151,10 @@ fun ScanScreen(modifier: Modifier = Modifier, onClose: () -> Unit = {}) {
                     .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                     .build()
                 analysis.setAnalyzer(executor) { image: ImageProxy ->
+                    if (!analysisGate.get()) {
+                        image.close()
+                        return@setAnalyzer
+                    }
                     val now = System.currentTimeMillis()
                     if (now - lastAnalysis < 200) {
                         image.close()
@@ -209,6 +218,7 @@ fun ScanScreen(modifier: Modifier = Modifier, onClose: () -> Unit = {}) {
 
     when {
         ui.output != null -> {
+            SideEffect { analysisGate.set(false) }
             ScanResultScreen(
                 count = ui.pageCount,
                 onSave = {
@@ -239,15 +249,17 @@ fun ScanScreen(modifier: Modifier = Modifier, onClose: () -> Unit = {}) {
             )
         }
         ui.pagesOpen -> {
+            SideEffect { analysisGate.set(false) }
             PagesScreen(vm, ui, ocrInput, { ocrInput = it }, context, modifier)
         }
         ui.reviewIndex != null -> {
+            SideEffect { analysisGate.set(false) }
             ReviewScreen(vm, ui, modifier)
         }
         else -> {
             CameraScreen(
                 vm, ui, previewView, imageCapture, executor,
-                { margins }, { scanning }, { requestClose() }, phase,
+                { margins }, { scanning }, { requestClose() }, phase, analysisGate,
                 modifier,
             )
         }
@@ -265,11 +277,13 @@ private fun CameraScreen(
     scanningProvider: () -> Boolean,
     onClose: () -> Unit,
     phase: Float,
+    analysisGate: AtomicBoolean,
     modifier: Modifier,
 ) {
     val context = LocalContext.current
     val margins = marginsProvider()
     val scanning = scanningProvider()
+    LaunchedEffect(Unit) { analysisGate.set(true) }
     Box(modifier.fillMaxSize()) {
         AndroidView({ previewView }, modifier = Modifier.fillMaxSize())
         Canvas(Modifier.fillMaxSize()) {
@@ -340,6 +354,16 @@ private fun CameraScreen(
     }
 }
 
+/** Decode with inSampleSize downscaling, off the main thread, and cache per key. */
+private fun decodeSampled(jpeg: ByteArray, reqW: Int, reqH: Int): Bitmap? {
+    val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size, opts)
+    var sample = 1
+    while (opts.outWidth / (sample * 2) >= reqW && opts.outHeight / (sample * 2) >= reqH) sample *= 2
+    val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sample }
+    return BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size, decodeOpts)
+}
+
 @Composable
 private fun ReviewScreen(vm: ScanViewModel, ui: ScanUiState, modifier: Modifier) {
     Card(
@@ -350,9 +374,12 @@ private fun ReviewScreen(vm: ScanViewModel, ui: ScanUiState, modifier: Modifier)
         Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) {
             Text("Review crop", style = MaterialTheme.typography.headlineSmall)
             val bytes = ui.reviewIndex?.let { vm.pageAt(it) }
-            val bitmap = bytes?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
-            if (bitmap != null) {
-                Image(bitmap.asImageBitmap(), contentDescription = "Cropped page", modifier = Modifier.fillMaxWidth().height(280.dp))
+            val bitmap by produceState(initialValue = null as Bitmap?, bytes) {
+                value = bytes?.let { withContext(Dispatchers.IO) { decodeSampled(it, 720, 960) } }
+            }
+            val previewBitmap = bitmap
+            if (previewBitmap != null) {
+                Image(previewBitmap.asImageBitmap(), contentDescription = "Cropped page", modifier = Modifier.fillMaxWidth().height(280.dp))
             }
             CropSlider("Left", ui.margins[3]) { vm.adjustMargin(3, it) }
             CropSlider("Right", ui.margins[1]) { vm.adjustMargin(1, it) }
@@ -385,9 +412,13 @@ private fun PagesScreen(
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             items(ui.pageCount) { index ->
-                val bitmap = vm.pageAt(index)?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
+                val bytes = vm.pageAt(index)
+                val bitmap by produceState(initialValue = null as Bitmap?, index) {
+                    value = bytes?.let { withContext(Dispatchers.IO) { decodeSampled(it, 135, 180) } }
+                }
                 Box(Modifier.size(90.dp).clickable { vm.removeAt(index) }) {
-                    if (bitmap != null) Image(bitmap.asImageBitmap(), contentDescription = "Page ${index + 1}", modifier = Modifier.fillMaxSize())
+                    val thumb = bitmap
+                    if (thumb != null) Image(thumb.asImageBitmap(), contentDescription = "Page ${index + 1}", modifier = Modifier.fillMaxSize())
                     Text("${index + 1} · remove", color = Color.White)
                 }
             }

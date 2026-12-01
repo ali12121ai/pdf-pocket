@@ -37,44 +37,51 @@
     {
       "id": "R1-01",
       "severity": "P1",
-      "status": "open",
-      "title": "Main-thread file I/O in PDF and scan operations"
+      "status": "resolved",
+      "title": "Main-thread file I/O in PDF and scan operations",
+      "resolved_note": "Verified in iteration 3: sourceBytes/save/displayName and Documents cursor queries moved to Dispatchers.IO"
     },
     {
       "id": "R1-02",
       "severity": "P1",
-      "status": "open",
-      "title": "Fixed cache filenames cause concurrent output collisions"
+      "status": "resolved",
+      "title": "Fixed cache filenames cause concurrent output collisions",
+      "resolved_note": "PdfRepository temp files unique via File.createTempFile; scan-share unique; grep 0 hits"
     },
     {
       "id": "R1-03",
       "severity": "P1",
-      "status": "open",
-      "title": "Arabic OCR runs heavy work on ML Kit listener thread"
+      "status": "resolved",
+      "title": "Arabic OCR runs heavy work on ML Kit listener thread",
+      "resolved_note": "OCR moved to background executor; bitmap recycled after delivery"
     },
     {
       "id": "R1-04",
       "severity": "P1",
-      "status": "open",
-      "title": "Interstitial ads never triggered after real actions; rewarded ad grants without ad"
+      "status": "resolved",
+      "title": "Interstitial ads never triggered after real actions; rewarded ad grants without ad",
+      "resolved_note": "Interstitials wired after successful Save/Share; rewarded no longer grants without ad"
     },
     {
       "id": "R1-05",
       "severity": "P2",
-      "status": "open",
-      "title": "Stale PDF session directories never purged"
+      "status": "resolved",
+      "title": "Stale PDF session directories never purged",
+      "resolved_note": "purgeStale called at app start"
     },
     {
       "id": "R1-06",
       "severity": "P2",
-      "status": "open",
-      "title": "Remove-ads entitlement stored only in local preferences"
+      "status": "accepted_risk",
+      "title": "Remove-ads entitlement stored only in local preferences",
+      "resolved_note": "Local-only entitlement documented; server-side receipt validation requires publisher decision"
     },
     {
       "id": "R1-07",
       "severity": "P2",
-      "status": "open",
-      "title": "Documents cursor queries run on Main dispatcher"
+      "status": "resolved",
+      "title": "Documents cursor queries run on Main dispatcher",
+      "resolved_note": "Documents cursor queries wrapped in withContext(Dispatchers.IO)"
     }
   ],
   "completed": [
@@ -104,7 +111,11 @@
     "final_build": "BUILD SUCCESSFUL (2m 19s)",
     "unit": "11 tests pass",
     "instrumented": "OK (9 tests)",
-    "release": "v2 verified, zipalign exit 0"
+    "release": "v2 verified, zipalign exit 0",
+    "it4_baseline_reproduced": {
+      "build": "BUILD SUCCESSFUL (1m 23s)",
+      "instrumented": "OK (9 tests) reproduced on fresh emulator boot"
+    }
   },
   "regression_history": [],
   "quality": {
@@ -114,8 +125,8 @@
     "architecture": "acceptable with known debt",
     "ux": "unchanged identity, minor gaps remain"
   },
-  "phase": "PHASE_10_HANDOVER",
-  "iteration": 3,
+  "phase": "PHASE_1_RECONCILIATION",
+  "iteration": 4,
   "plan_commit": "pending",
   "planned_fixes": [
     "AUD-01",
@@ -132,5 +143,23 @@
     "AUD-12",
     "AUD-13"
   ],
-  "stop_reason": "Configured loop bound reached; no further material improvement without physical device or publisher decisions"
+  "stop_reason": "Configured loop bound reached; no further material improvement without physical device or publisher decisions",
+  "previous_iterations": [
+    3
+  ],
+  "source_commit": "158ef9c",
+  "remote_status": "in_sync with origin/main (0/0)",
+  "objectives": [
+    "reconcile audit history",
+    "independently verify prior review claims",
+    "scanner memory/bitmap lifecycle",
+    "main-thread I/O sweep",
+    "billing purchase lifecycle",
+    "large PDF memory architecture",
+    "crop consistency",
+    "OCR resource lifecycle",
+    "sc16KB page-size/native libs",
+    "expansion testing",
+    "production readiness gates"
+  ]
 }

@@ -7,26 +7,41 @@ import android.os.Handler
 import android.os.Looper
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.TextRecognizer
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import com.googlecode.tesseract.android.TessBaseAPI
 import java.io.File
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 
-/** English via ML Kit, Arabic via on-device Tesseract with bundled ara.traineddata. */
+/**
+ * English via ML Kit, Arabic via on-device Tesseract with bundled ara.traineddata.
+ * Runs off the main thread; a single in-flight OCR is enforced (the newest request
+ * wins and reports "busy" instead of stacking overlapping runs).
+ */
 object Recognizer {
     private val worker = Executors.newSingleThreadExecutor { Thread(it, "pdfpocket-ocr") }
     private val main = Handler(Looper.getMainLooper())
+    private val inflight = AtomicBoolean(false)
 
     fun recognize(context: Context, jpeg: ByteArray, onResult: (String) -> Unit) {
-        val bitmap = BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size)
-        if (bitmap == null) {
-            onResult("OCR failed: image could not be decoded")
+        if (!inflight.compareAndSet(false, true)) {
+            main.post { onResult("OCR already running - try again in a moment") }
             return
         }
-        val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
-        recognizer.process(InputImage.fromBitmap(bitmap, 0))
-            .addOnSuccessListener { latin ->
-                worker.execute {
+        worker.execute {
+            val bitmap = try {
+                BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size)
+            } catch (e: Exception) {
+                null
+            }
+            if (bitmap == null) {
+                finish("OCR failed: image could not be decoded", onResult)
+                return@execute
+            }
+            val recognizer: TextRecognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+            recognizer.process(InputImage.fromBitmap(bitmap, 0))
+                .addOnSuccessListener { latin ->
                     val arabic = runCatching { arabicText(context, bitmap) }
                         .onFailure { android.util.Log.e("PDFPocketOcr", "arabic failed", it) }
                         .getOrDefault("")
@@ -34,23 +49,23 @@ object Recognizer {
                         .map { it.trim() }
                         .filter { it.isNotEmpty() }
                         .distinct()
-                    deliver(parts.joinToString("\n").ifBlank { "No text found" }, bitmap, onResult)
+                    recognizer.close()
+                    finish(parts.joinToString("\n").ifBlank { "No text found" }, onResult)
                 }
-            }
-            .addOnFailureListener { error ->
-                worker.execute {
+                .addOnFailureListener { error ->
                     val arabic = runCatching { arabicText(context, bitmap) }
                         .onFailure { android.util.Log.e("PDFPocketOcr", "arabic failed", it) }
                         .getOrDefault("")
-                    deliver(arabic.ifBlank { "OCR failed: ${error.message}" }, bitmap, onResult)
+                    recognizer.close()
+                    finish(arabic.ifBlank { "OCR failed: ${error.message}" }, onResult)
                 }
-            }
+        }
     }
 
-    private fun deliver(text: String, bitmap: Bitmap, onResult: (String) -> Unit) {
+    private fun finish(text: String, onResult: (String) -> Unit) {
         main.post {
             runCatching { onResult(text) }
-            if (!bitmap.isRecycled) bitmap.recycle()
+            inflight.set(false)
         }
     }
 

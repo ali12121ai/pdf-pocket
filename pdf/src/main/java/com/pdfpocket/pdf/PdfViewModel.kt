@@ -208,8 +208,9 @@ class PdfViewModel(app: Application) : AndroidViewModel(app) {
 
     fun useSampleFiles() {
         viewModelScope.launch {
-            val dir = FileGateway.workingDir(getApplication())
-            val files = listOf("sample-a.pdf", "sample-b.pdf").mapIndexed { index, name ->
+            val dir = withContext(Dispatchers.IO) { FileGateway.workingDir(getApplication()) }
+            val files = withContext(Dispatchers.IO) {
+            listOf("sample-a.pdf", "sample-b.pdf").mapIndexed { index, name ->
                 val f = File(dir, name)
                 val doc = com.tom_roush.pdfbox.pdmodel.PDDocument()
                 repeat(if (index == 0) 2 else 3) { pageIndex ->
@@ -228,6 +229,7 @@ class PdfViewModel(app: Application) : AndroidViewModel(app) {
                 doc.save(f)
                 doc.close()
                 f
+            }
             }
             sampleFiles.clear()
             sampleFiles.addAll(files)
@@ -295,12 +297,13 @@ class PdfViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private fun openSource(): InputStream? =
+    private suspend fun openSource(): InputStream? = withContext(Dispatchers.IO) {
         if (uris.isNotEmpty()) {
-            getApplication<Application>().contentResolver.openInputStream(uris.first())
+            runCatching { getApplication<Application>().contentResolver.openInputStream(uris.first()) }.getOrNull()
         } else {
-            sampleFiles.firstOrNull()?.inputStream()
+            runCatching { sampleFiles.firstOrNull()?.inputStream() }.getOrNull()
         }
+    }
 
     private suspend fun applyResult(bytes: Result<ByteArray>, label: String, tool: String) {
         bytes.onSuccess { result ->
@@ -382,7 +385,9 @@ class PdfViewModel(app: Application) : AndroidViewModel(app) {
     fun addImageStamp(uri: Uri, page: Int) {
         viewModelScope.launch {
             val source = openSource()
-            val image = getApplication<Application>().contentResolver.openInputStream(uri)?.use { it.readBytes() }
+            val image = withContext(Dispatchers.IO) {
+                runCatching { getApplication<Application>().contentResolver.openInputStream(uri)?.use { it.readBytes() } }.getOrNull()
+            }
             if (source == null || image == null) {
                 _state.value = _state.value.copy(status = "Select a PDF and an image first")
                 return@launch
@@ -547,8 +552,10 @@ class PdfViewModel(app: Application) : AndroidViewModel(app) {
 
     fun useImages(newUris: List<android.net.Uri>) {
         viewModelScope.launch {
-            val images = newUris.mapNotNull { uri ->
-                getApplication<Application>().contentResolver.openInputStream(uri)?.use { it.readBytes() }
+            val images = withContext(Dispatchers.IO) {
+                newUris.mapNotNull { uri ->
+                    runCatching { getApplication<Application>().contentResolver.openInputStream(uri)?.use { it.readBytes() } }.getOrNull()
+                }
             }
             if (images.isEmpty()) return@launch
             val result = runCatching { repo.imagesToPdf(images) }
@@ -650,11 +657,11 @@ class PdfViewModel(app: Application) : AndroidViewModel(app) {
         _state.value = _state.value.copy(outputPath = null)
     }
 
-    private fun displayName(uri: Uri): String {
+    private suspend fun displayName(uri: Uri): String = withContext(Dispatchers.IO) {
         getApplication<Application>().contentResolver.query(uri, null, null, null, null)?.use { cursor ->
             val index = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-            if (index >= 0 && cursor.moveToFirst()) return cursor.getString(index)
+            if (index >= 0 && cursor.moveToFirst()) return@withContext cursor.getString(index)
         }
-        return uri.lastPathSegment ?: "document.pdf"
+        uri.lastPathSegment ?: "document.pdf"
     }
 }

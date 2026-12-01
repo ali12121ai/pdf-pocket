@@ -37,3 +37,8 @@ Physical-device camera, real AdMob/Billing responses, large-PDF benchmarks, thir
 - **R1-05 · P2 · Verified by code** — `PdfSessionStore.kt:1-21` cleans only the current session; stale session directories accumulate across app restarts. Fix: purge dirs older than 24 h on app start.
 - **R1-06 · P2 · Verified by code** — `AdController.kt:138-139` stores remove-ads entitlement only in local SharedPreferences; trivially forgeable. Offline-first design makes server validation optional, but no receipt verification exists. Record as accepted risk / roadmap item.
 - **R1-07 · P2 · Likely** — `DocumentsScreen.kt:99-140` performs folder and MediaStore cursor queries directly in `LaunchedEffect` (Main). Fix: `withContext(Dispatchers.IO)`.
+
+## Iteration 4 — reconciliation (2026-12-01)
+- Git: HEAD `158ef9c`, remote `origin` = `github.com:ali12121ai/pdf-pocket.git`, fetch clean, 0 ahead / 0 behind.
+- LOOP_STATE inconsistencies corrected: iteration field now 4; phase set to RECONCILIATION; R1-01..R1-05/R1-07 marked resolved with evidence; R1-06 kept as accepted risk (publisher decision).
+- Prior history preserved; nothing erased.

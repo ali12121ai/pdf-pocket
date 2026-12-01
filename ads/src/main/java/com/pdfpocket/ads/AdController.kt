@@ -24,6 +24,11 @@ import com.android.billingclient.api.BillingResult
 import com.android.billingclient.api.ProductDetails
 import com.android.billingclient.api.Purchase
 import com.android.billingclient.api.PendingPurchasesParams
+import com.android.billingclient.api.QueryPurchasesParams
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import com.android.billingclient.api.PurchasesUpdatedListener
 import com.android.billingclient.api.QueryProductDetailsParams
 import com.google.android.gms.ads.AdRequest
@@ -157,15 +162,22 @@ object AdController {
         val listener = PurchasesUpdatedListener { result: BillingResult, purchases: List<Purchase>? ->
             if (result.responseCode == BillingClient.BillingResponseCode.OK && purchases != null) {
                 purchases.forEach { purchase ->
-                    if (purchase.products.contains(PRODUCT_ID)) {
-                        if (!purchase.isAcknowledged) {
-                            billing?.acknowledgePurchase(
-                                AcknowledgePurchaseParams.newBuilder().setPurchaseToken(purchase.purchaseToken).build(),
-                            ) {}
-                        }
-                        prefs(activity).edit().putBoolean(KEY_ADS_REMOVED, true).apply()
-                        Analytics.log(Analytics.IAP_REMOVE_ADS)
+                    if (!purchase.products.contains(PRODUCT_ID)) return@forEach
+                    if (purchase.purchaseState != Purchase.PurchaseState.PURCHASED) {
+                        // Pending or failed purchases never grant the entitlement.
+                        android.util.Log.d("PDFPocketBilling", "Purchase not completed: ${purchase.purchaseState}")
+                        return@forEach
                     }
+                    if (!purchase.isAcknowledged) {
+                        billing?.acknowledgePurchase(
+                            AcknowledgePurchaseParams.newBuilder().setPurchaseToken(purchase.purchaseToken).build(),
+                        ) { ack ->
+                            if (ack.responseCode != BillingClient.BillingResponseCode.OK) {
+                                android.util.Log.w("PDFPocketBilling", "Ack failed: ${ack.responseCode}")
+                            }
+                        }
+                    }
+                    grantEntitlement(activity)
                 }
             }
         }
@@ -173,23 +185,66 @@ object AdController {
             .enablePendingPurchases(PendingPurchasesParams.newBuilder().enableOneTimeProducts().build())
             .build()
         billing = client
-        client.startConnection(object : BillingClientStateListener {
+        lateinit var stateListener: BillingClientStateListener
+        stateListener = object : BillingClientStateListener {
             override fun onBillingSetupFinished(result: BillingResult) {
                 if (result.responseCode != BillingClient.BillingResponseCode.OK) return
-                val params = QueryProductDetailsParams.newBuilder()
-                    .setProductList(
-                        listOf(
-                            QueryProductDetailsParams.Product.newBuilder()
-                                .setProductId(PRODUCT_ID)
-                                .setProductType(BillingClient.ProductType.INAPP)
-                                .build(),
-                        ),
-                    ).build()
-                client.queryProductDetailsAsync(params) { _, result -> product = result.productDetailsList.firstOrNull() }
+                queryProduct(client, activity)
+                restoreEntitlement(client, activity)
             }
 
-            override fun onBillingServiceDisconnected() {}
-        })
+            override fun onBillingServiceDisconnected() {
+                CoroutineScope(Dispatchers.Main).launch {
+                    delay(2000)
+                    if (billing != client) return@launch
+                    runCatching { client.startConnection(stateListener) }
+                }
+            }
+        }
+        client.startConnection(stateListener)
+    }
+
+    private fun queryProduct(client: BillingClient, activity: Activity) {
+        val params = QueryProductDetailsParams.newBuilder()
+            .setProductList(
+                listOf(
+                    QueryProductDetailsParams.Product.newBuilder()
+                        .setProductId(PRODUCT_ID)
+                        .setProductType(BillingClient.ProductType.INAPP)
+                        .build(),
+                ),
+            ).build()
+        client.queryProductDetailsAsync(params) { _, result ->
+            product = result.productDetailsList.firstOrNull()
+            if (product == null) {
+                android.util.Log.w("PDFPocketBilling", "Product details empty; configure Play Console")
+            }
+        }
+    }
+
+    private fun restoreEntitlement(client: BillingClient, activity: Activity) {
+        client.queryPurchasesAsync(QueryPurchasesParams.newBuilder().setProductType(BillingClient.ProductType.INAPP).build()) { result, purchases ->
+            if (result.responseCode != BillingClient.BillingResponseCode.OK) return@queryPurchasesAsync
+            val owned = purchases.firstOrNull { it.products.contains(PRODUCT_ID) && it.purchaseState == Purchase.PurchaseState.PURCHASED }
+            if (owned != null) {
+                if (!owned.isAcknowledged) {
+                    client.acknowledgePurchase(
+                        AcknowledgePurchaseParams.newBuilder().setPurchaseToken(owned.purchaseToken).build(),
+                    ) { ack ->
+                        if (ack.responseCode == BillingClient.BillingResponseCode.OK) grantEntitlement(activity)
+                    }
+                } else {
+                    grantEntitlement(activity)
+                }
+            }
+        }
+    }
+
+    private fun grantEntitlement(activity: Activity) {
+        if (!prefs(activity).getBoolean(KEY_ADS_REMOVED, false)) {
+            prefs(activity).edit().putBoolean(KEY_ADS_REMOVED, true).apply()
+        }
+        Analytics.log(Analytics.IAP_REMOVE_ADS)
     }
 
     fun launchRemoveAds(activity: Activity) {
@@ -202,6 +257,10 @@ object AdController {
             .setProductDetailsParamsList(
                 listOf(BillingFlowParams.ProductDetailsParams.newBuilder().setProductDetails(details).build()),
             ).build()
+        if (billing?.isReady != true) {
+            Toast.makeText(activity, "Billing not connected yet - try again", Toast.LENGTH_SHORT).show()
+            return
+        }
         billing?.launchBillingFlow(activity, params)
     }
 

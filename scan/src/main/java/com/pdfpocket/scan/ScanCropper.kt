@@ -11,7 +11,10 @@ object ScanCropper {
         val bitmap = BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size) ?: return intArrayOf(0, 0, 0, 0)
         val w = bitmap.width
         val h = bitmap.height
-        if (w < 8 || h < 8) return intArrayOf(0, 0, 0, 0)
+        if (w < 8 || h < 8) {
+            bitmap.recycle()
+            return intArrayOf(0, 0, 0, 0)
+        }
 
         fun bright(x: Int, y: Int): Boolean {
             val color = bitmap.getPixel(x, y)
@@ -51,7 +54,9 @@ object ScanCropper {
         while (right < w / 3 && colIsBackground(w - 1 - right)) right++
 
         val pct = { value: Int, total: Int -> (value * 100 / total).coerceAtMost(30) }
-        return intArrayOf(pct(top, h), pct(right, w), pct(bottom, h), pct(left, w))
+        val result = intArrayOf(pct(top, h), pct(right, w), pct(bottom, h), pct(left, w))
+        bitmap.recycle()
+        return result
     }
 
     fun crop(jpeg: ByteArray, margins: IntArray): ByteArray {
@@ -64,11 +69,18 @@ object ScanCropper {
         val bottom = (margins[2].coerceAtLeast(0) * h) / 100
         val cropW = w - left - right
         val cropH = h - top - bottom
-        if (cropW < 16 || cropH < 16) return jpeg
+        if (cropW < 16 || cropH < 16) {
+            bitmap.recycle()
+            return jpeg
+        }
         val cropped = Bitmap.createBitmap(bitmap, left, top, cropW, cropH)
-        val out = ByteArrayOutputStream()
-        cropped.compress(Bitmap.CompressFormat.JPEG, 90, out)
         bitmap.recycle()
-        return out.toByteArray()
+        val out = ByteArrayOutputStream()
+        try {
+            cropped.compress(Bitmap.CompressFormat.JPEG, 90, out)
+            return out.toByteArray()
+        } finally {
+            cropped.recycle()
+        }
     }
 }
